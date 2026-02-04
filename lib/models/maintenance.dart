@@ -10,6 +10,8 @@ class Maintenance {
   final String? imageBefore;
   final String? imageAfter;
   final List<Task> tasks;
+  final MaintenanceIncident? incident;
+  final String? comment;
 
   Maintenance({
     required this.id,
@@ -23,6 +25,8 @@ class Maintenance {
     this.imageBefore,
     this.imageAfter,
     required this.tasks,
+    this.incident,
+    this.comment,
   });
 
   factory Maintenance.fromJson(Map<String, dynamic> json) {
@@ -40,6 +44,65 @@ class Maintenance {
        tasks: (json['tasks'] != null && json['tasks'] is List)
           ? (json['tasks'] as List).map((t) => Task.fromJson(t)).toList()
           : [],
+      incident: _parseIncident(json),
+      comment: json['comment'],
+    );
+  }
+
+  // Método auxiliar para parsear la incidencia con diferentes nombres posibles
+  static MaintenanceIncident? _parseIncident(Map<String, dynamic> json) {
+    // Intentar diferentes nombres posibles para el campo de incidencia
+    if (json['incident'] != null) {
+      try {
+        return MaintenanceIncident.fromJson(json['incident']);
+      } catch (e) {
+        print('Error al parsear incident: $e');
+      }
+    }
+    if (json['incidence'] != null) {
+      try {
+        return MaintenanceIncident.fromJson(json['incidence']);
+      } catch (e) {
+        print('Error al parsear incidence: $e');
+      }
+    }
+    // El campo id_incidence contiene solo el ID de la incidencia
+    if (json['id_incidence'] != null) {
+      final incidentId = json['id_incidence'];
+      if (incidentId != null) {
+        // Por ahora usamos "Incidencia #ID", luego podemos obtener el nombre real
+        return MaintenanceIncident(
+          id: int.tryParse(incidentId.toString()) ?? 0,
+          name: 'Incidencia #$incidentId',
+        );
+      }
+    }
+    // También puede venir como id_incident o incidence_id con el nombre en otro campo
+    if (json['id_incident'] != null || json['incidence_id'] != null) {
+      final incidentId = json['id_incident'] ?? json['incidence_id'];
+      final incidentName = json['incidence_name'] ?? json['incident_name'] ?? 'Incidencia #$incidentId';
+      return MaintenanceIncident(
+        id: int.tryParse(incidentId.toString()) ?? 0,
+        name: incidentName.toString(),
+      );
+    }
+    return null;
+  }
+}
+
+class MaintenanceIncident {
+  final int id;
+  final String name;
+
+  MaintenanceIncident({
+    required this.id,
+    required this.name,
+  });
+
+  factory MaintenanceIncident.fromJson(Map<String, dynamic> json) {
+    return MaintenanceIncident(
+      id: int.tryParse(json['id'].toString()) ?? 0,
+      name: json['name'] ?? '',
     );
   }
 }

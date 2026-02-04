@@ -5,14 +5,16 @@ import 'package:latlong2/latlong.dart'; // Para coordenadas del mapa
 import 'package:http/http.dart' as http; // Para hacer peticiones HTTP
 import 'dart:convert'; // Para decodificar JSON
 import 'item_detail_page.dart';
-import 'EditItemPage.dart'; // Página de detalle
-import 'models/item.dart'; // Modelo UrbanTrackItem
+import 'EditItemPage.dart'; 
+import 'models/item.dart';
+//import 'pages/create_item_page.dart'; 
 import 'pages/login_page.dart'; 
 import 'services/auth_service.dart';
-import 'pages/maintenance.dart'; // Importa la página de mantenimiento
+import 'pages/maintenance.dart'; 
 import 'package:flutter_localizations/flutter_localizations.dart';
 import '../pages/incident_page.dart';
 import '../pages/incident_list_page.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 // Punto de entrada principal de la app
 void main() async {
@@ -151,11 +153,12 @@ class _SplashScreenState extends State<SplashScreen> {
         
         print('Customer ID del usuario actual: $userCustomerId');
 
-        // Filtrar los items por customer_id
+        // Filtrar los items por customer_id y excluir los que tienen deleted_at
         final filteredItems = allItems.where((item) {
           final matches = item.customer.id == userCustomerId;
-          print('Comparando item ${item.id} - Customer ID: ${item.customer.id} con User Customer ID: $userCustomerId - Coincide: $matches');
-          return matches;
+          final notDeleted = item.deletedAt == null || item.deletedAt!.isEmpty;
+          print('Comparando item ${item.id} - Customer ID: ${item.customer.id} con User Customer ID: $userCustomerId - Coincide: $matches, No eliminado: $notDeleted');
+          return matches && notDeleted;
         }).toList();
         
         print('Items filtrados para el customer_id $userCustomerId: ${filteredItems.length}');
@@ -276,10 +279,34 @@ class _HomePageState extends State<HomePage> {
   int _currentPage = 0;
   static const int _itemsPerPage = 20;
 
+  // Filtro por zona
+  NamedEntity? _selectedZone;
+
+  // Item seleccionado en el mapa
+  UrbanTrackItem? _selectedItem;
+
+  // Controlador para el scroll de la lista
+  final ScrollController _listScrollController = ScrollController();
+
   List<UrbanTrackItem> get _pagedItems {
     final start = _currentPage * _itemsPerPage;
     final end = (start + _itemsPerPage).clamp(0, filteredItems.length);
     return filteredItems.sublist(start, end);
+  }
+
+  // Obtener zonas únicas de los items
+  List<NamedEntity> get _uniqueZones {
+    final Map<int, NamedEntity> uniqueZonesMap = {};
+    
+    for (var item in items) {
+      if (!uniqueZonesMap.containsKey(item.zone.id)) {
+        uniqueZonesMap[item.zone.id] = item.zone;
+      }
+    }
+    
+    final zones = uniqueZonesMap.values.toList();
+    zones.sort((a, b) => a.name.compareTo(b.name));
+    return zones;
   }
 
   @override
@@ -297,20 +324,59 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _searchController.dispose(); // Limpia el controlador cuando se destruye el widget
+    _listScrollController.dispose();
     super.dispose();
   }
 
-  // Función para filtrar items según el texto de búsqueda
+  // Función para filtrar items según el texto de búsqueda y zona seleccionada
   void _filterItems() {
     final String searchTerm = _searchController.text.toLowerCase();
     setState(() {
       _currentPage = 0; // Reinicia la página al buscar
+      
+      // Filtrar por zona primero
+      List<UrbanTrackItem> zoneFiltered = items;
+      if (_selectedZone != null) {
+        zoneFiltered = items.where((item) => item.zone.id == _selectedZone!.id).toList();
+      }
+      
+      // Luego filtrar por texto de búsqueda
       if (searchTerm.isEmpty) {
-        filteredItems = items; // Si no hay texto, muestra todos los items
+        filteredItems = zoneFiltered; // Si no hay texto, muestra solo los de la zona seleccionada
       } else {
-        filteredItems = items.where((item) => 
+        filteredItems = zoneFiltered.where((item) => 
           item.name.toLowerCase().contains(searchTerm)
         ).toList();
+      }
+    });
+  }
+
+  // Función para hacer scroll al item seleccionado en la lista
+  void _scrollToSelectedItem() {
+    if (_selectedItem == null) return;
+    
+    // Buscar el índice del item seleccionado en la lista filtrada
+    final index = filteredItems.indexWhere((item) => item.id == _selectedItem!.id);
+    if (index == -1) return;
+    
+    // Calcular la página donde está el item
+    final targetPage = index ~/ _itemsPerPage;
+    
+    // Si el item está en una página diferente, cambiar de página
+    if (targetPage != _currentPage) {
+      setState(() {
+        _currentPage = targetPage;
+      });
+    }
+    
+    // Hacer scroll suave a la tabla
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_listScrollController.hasClients) {
+        _listScrollController.animateTo(
+          _listScrollController.position.maxScrollExtent * 0.7, // Scroll hacia la tabla
+          duration: const Duration(milliseconds: 500),
+          curve: Curves.easeInOut,
+        );
       }
     });
   }
@@ -353,11 +419,12 @@ class _HomePageState extends State<HomePage> {
         print('Customer ID del usuario actual: $userCustomerId');
 
         setState(() {
-          // Filtrar los items por customer_id
+          // Filtrar los items por customer_id y excluir los que tienen deleted_at
           items = allItems.where((item) {
             final matches = item.customer.id == userCustomerId;
-            print('Comparando item ${item.id} - Customer ID: ${item.customer.id} con User Customer ID: $userCustomerId - Coincide: $matches');
-            return matches;
+            final notDeleted = item.deletedAt == null || item.deletedAt!.isEmpty;
+            print('Comparando item ${item.id} - Customer ID: ${item.customer.id} con User Customer ID: $userCustomerId - Coincide: $matches, No eliminado: $notDeleted');
+            return matches && notDeleted;
           }).toList();
           
           print('Items filtrados para el customer_id $userCustomerId: ${items.length}');
@@ -428,7 +495,11 @@ class _HomePageState extends State<HomePage> {
         final allItems = newItems.map((e) => UrbanTrackItem.fromJson(e)).toList();
         final userCustomerId = _authService.customerId;
         setState(() {
-          items = allItems.where((item) => item.customer.id == userCustomerId).toList();
+          items = allItems.where((item) {
+            final matches = item.customer.id == userCustomerId;
+            final notDeleted = item.deletedAt == null || item.deletedAt!.isEmpty;
+            return matches && notDeleted;
+          }).toList();
           filteredItems = items;
         });
       }
@@ -493,12 +564,12 @@ class _HomePageState extends State<HomePage> {
   // Devuelve el centro inicial del mapa de forma segura
   LatLng _getInitialCenter() {
     if (_authService.userLat != null && _authService.userLon != null) {
+      print('Centrando mapa en ubicación del usuario: ${_authService.userLat}, ${_authService.userLon}');
       return LatLng(_authService.userLat!, _authService.userLon!);
-    } else if (items.isNotEmpty) {
-      return LatLng(items[0].lat, items[0].lon);
     } else {
-      // Centro por defecto: Madrid
-      return LatLng(40.4168, -3.7038);
+      // Si no hay coordenadas del usuario, usar Barcelona por defecto
+      print('No hay coordenadas del usuario, usando Barcelona por defecto');
+      return LatLng(41.3851, 2.1734);
     }
   }
 
@@ -519,8 +590,9 @@ class _HomePageState extends State<HomePage> {
         backgroundColor: Colors.blue.shade800,
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.black),
+            icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _refreshData,
+            tooltip: 'Actualizar datos',
           ),
         ],
       ),
@@ -617,6 +689,7 @@ class _HomePageState extends State<HomePage> {
                   child: RefreshIndicator(
                     onRefresh: _refreshData,
                     child: ListView(
+                      controller: _listScrollController,
                       padding: const EdgeInsets.all(16),
                       children: [
                         // Tarjeta del mapa
@@ -643,14 +716,23 @@ class _HomePageState extends State<HomePage> {
                                         // Capa de marcadores
                                         MarkerLayer(
                                           markers: items.map((item) {
+                                            final isSelected = _selectedItem?.id == item.id;
                                             return Marker(
                                               point: LatLng(item.lat, item.lon),
                                               width: 40,
                                               height: 40,
+                                              child: GestureDetector(
+                                                onTap: () {
+                                                  setState(() {
+                                                    _selectedItem = item;
+                                                  });
+                                                  _scrollToSelectedItem();
+                                                },
                                               child: Icon(
                                                 Icons.location_on,
-                                                color: Colors.blue.shade800,
-                                                size: 40,
+                                                  color: isSelected ? Colors.red : Colors.blue.shade800,
+                                                  size: isSelected ? 50 : 40,
+                                                ),
                                               ),
                                             );
                                           }).toList(),
@@ -660,6 +742,42 @@ class _HomePageState extends State<HomePage> {
                             ),
                           ),
                         ),
+
+                        const SizedBox(height: 20),
+
+                        // Botón para añadir nuevo item
+                        /*Center(
+                          child: ElevatedButton.icon(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const CreateItemPage(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.add, color: Colors.white),
+                            label: const Text(
+                              'Añadir nuevo item',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.blue.shade800,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                                vertical: 12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(25),
+                              ),
+                              elevation: 8,
+                            ),
+                          ),
+                        ),*/
 
                         const SizedBox(height: 24),
 
@@ -687,21 +805,85 @@ class _HomePageState extends State<HomePage> {
                                   ],
                                 ),
                                 const SizedBox(height: 20),
+                                // Filtro por zona
+                                Row(
+                                  children: [
+                                    Icon(Icons.location_on, color: Colors.blue.shade800, size: 24),
+                                    const SizedBox(width: 12),
+                                    const Text(
+                                      "Filtrar por zona:",
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Container(
+                                  width: double.infinity,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(15),
+                                    border: Border.all(color: Colors.blue.shade200),
+                                    color: Colors.blue.shade50,
+                                  ),
+                                  child: DropdownButtonFormField<NamedEntity>(
+                                    value: _selectedZone,
+                                    decoration: const InputDecoration(
+                                      border: InputBorder.none,
+                                      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                      hintText: "Seleccionar zona...",
+                                    ),
+                                    items: [
+                                      const DropdownMenuItem<NamedEntity>(
+                                        value: null,
+                                        child: Text("Todas las zonas"),
+                                      ),
+                                      ..._uniqueZones.map((zone) => DropdownMenuItem<NamedEntity>(
+                                        value: zone,
+                                        child: Text(zone.name),
+                                      )),
+                                    ],
+                                    onChanged: (NamedEntity? newValue) {
+                                      setState(() {
+                                        _selectedZone = newValue;
+                                        _filterItems(); // Aplicar filtro inmediatamente
+                                      });
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
                                 // Campo de búsqueda
                                 TextField(
                                   controller: _searchController, // Asigna el controlador
                                   decoration: InputDecoration(
                                     hintText: "Buscar por nombre...",
                                     prefixIcon: const Icon(Icons.search),
-                                    suffixIcon: _searchController.text.isNotEmpty
-                                      ? IconButton( // Botón para limpiar la búsqueda
+                                    suffixIcon: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (_searchController.text.isNotEmpty)
+                                          IconButton( // Botón para limpiar la búsqueda
                                           icon: const Icon(Icons.clear),
                                           onPressed: () {
                                             _searchController.clear();
                                             _filterItems();
                                           },
-                                        )
-                                      : null,
+                                          ),
+                                        if (_selectedZone != null || _searchController.text.isNotEmpty)
+                                          IconButton( // Botón para limpiar todos los filtros
+                                            icon: const Icon(Icons.filter_alt_off),
+                                            tooltip: 'Limpiar filtros',
+                                            onPressed: () {
+                                              _searchController.clear();
+                                              setState(() {
+                                                _selectedZone = null;
+                                              });
+                                              _filterItems();
+                                            },
+                                          ),
+                                      ],
+                                    ),
                                     border: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(15),
                                       borderSide: BorderSide(color: Colors.blue.shade200),
@@ -716,6 +898,32 @@ class _HomePageState extends State<HomePage> {
                                     ),
                                     filled: true,
                                     fillColor: Colors.blue.shade50,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                // Información de filtros aplicados
+                                if (_selectedZone != null || _searchController.text.isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: Colors.blue.shade100,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: Colors.blue.shade300),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.info_outline, color: Colors.blue.shade700, size: 20),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Mostrando ${filteredItems.length} de ${items.length} elementos',
+                                            style: TextStyle(
+                                              color: Colors.blue.shade700,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                   ),
                                 ),
                                 const SizedBox(height: 20),
@@ -774,20 +982,35 @@ class _HomePageState extends State<HomePage> {
                                         ),
                                       ],
                                       rows: _pagedItems.map((item) {
+                                        final isSelected = _selectedItem?.id == item.id;
                                         return DataRow(
+                                          color: MaterialStateProperty.resolveWith<Color?>(
+                                            (Set<MaterialState> states) {
+                                              if (isSelected) {
+                                                return Colors.blue.shade100;
+                                              }
+                                              return null; // Color por defecto
+                                            },
+                                          ),
                                           cells: [
+                                            // Primera celda: Nombre del item
                                             DataCell(
                                               Container(
-                                                width: (MediaQuery.of(context).size.width - 100) / 2, // Mitad del espacio disponible
+                                                width: (MediaQuery.of(context).size.width - 80) / 2,
                                                 child: Text(
-                                                  item.code + '-' + item.name,
-                                                  style: const TextStyle(fontSize: 15),
+                                                  item.name,
+                                                  style: const TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
                                                 ),
                                               ),
-                                            ),
+                                            // Segunda celda: Acciones
                                             DataCell(
                                               Container(
-                                                width: (MediaQuery.of(context).size.width - 80) / 2, // Mitad del espacio disponible
+                                                width: (MediaQuery.of(context).size.width - 80) / 2,
                                                 child: Row(
                                                   mainAxisAlignment: MainAxisAlignment.center,
                                                   children: [
@@ -795,6 +1018,9 @@ class _HomePageState extends State<HomePage> {
                                                       icon: const Icon(Icons.remove_red_eye),
                                                       color: Colors.green,
                                                       tooltip: 'Ver detalles',
+                                                      iconSize: 20,
+                                                      padding: EdgeInsets.zero,
+                                                      constraints: BoxConstraints(),
                                                       onPressed: () {
                                                         Navigator.push(
                                                           context,
@@ -804,11 +1030,14 @@ class _HomePageState extends State<HomePage> {
                                                         );
                                                       },
                                                     ),
-                                                    const SizedBox(width: 8),
+                                                    const SizedBox(width: 1),
                                                     IconButton(
                                                       icon: const Icon(Icons.edit),
                                                       color: Colors.blue,
                                                       tooltip: 'Editar',
+                                                      iconSize: 20,
+                                                      padding: EdgeInsets.zero,
+                                                      constraints: BoxConstraints(),
                                                       onPressed: () {
                                                         Navigator.push(
                                                           context,
@@ -823,6 +1052,28 @@ class _HomePageState extends State<HomePage> {
                                                         );
                                                       },
                                                     ),
+                                                    const SizedBox(width: 1),
+                                                    IconButton(
+                                                      icon: const Icon(Icons.directions),
+                                                      color: Colors.red,
+                                                      tooltip: 'Abrir en Google Maps',
+                                                      iconSize: 20,
+                                                      padding: EdgeInsets.zero,
+                                                      constraints: BoxConstraints(),
+                                                      onPressed: () async {
+                                                        final lat = item.lat;
+                                                        final lon = item.lon;
+                                                        final Uri googleMapsUrl = Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lon');
+
+                                                        if (await canLaunchUrl(googleMapsUrl)) {
+                                                          await launchUrl(googleMapsUrl, mode: LaunchMode.externalApplication);
+                                                        } else {
+                                                          ScaffoldMessenger.of(context).showSnackBar(
+                                                            const SnackBar(content: Text('No se pudo abrir Google Maps')),
+                                                          );
+                                                        }
+                                                      },
+                                                    )
                                                   ],
                                                 ),
                                               ),

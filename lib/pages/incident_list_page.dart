@@ -19,11 +19,24 @@ class _IncidentListPageState extends State<IncidentListPage> {
   final IncidentService _incidentService = IncidentService();
   final AuthService _authService = AuthService();
   late Future<List<Incident>> _incidentsFuture;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
     _incidentsFuture = _loadIncidents();
+    _searchController.addListener(() {
+      setState(() {
+        _searchQuery = _searchController.text;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<List<Incident>> _loadIncidents() async {
@@ -178,12 +191,91 @@ class _IncidentListPageState extends State<IncidentListPage> {
                 ),
               );
             }
-            final incidents = snapshot.data!;
-            return ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: incidents.length,
-              itemBuilder: (context, index) {
-                final incident = incidents[index];
+            final allIncidents = snapshot.data!;
+            // Filtrar incidencias por ID si hay búsqueda
+            final incidents = _searchQuery.isEmpty
+                ? allIncidents
+                : allIncidents.where((incident) {
+                    final searchId = int.tryParse(_searchQuery);
+                    if (searchId != null) {
+                      return incident.id == searchId;
+                    }
+                    // Si no es un número, buscar en el nombre o descripción
+                    return incident.id.toString().contains(_searchQuery) ||
+                           incident.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+                           incident.description.toLowerCase().contains(_searchQuery.toLowerCase());
+                  }).toList();
+            
+            return Column(
+              children: [
+                // Campo de búsqueda
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.blue.shade800, Colors.blue.shade800],
+                    ),
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: 'Buscar por ID, nombre o descripción...',
+                      hintStyle: TextStyle(color: Colors.white.withOpacity(0.7)),
+                      prefixIcon: Icon(Icons.search, color: Colors.white.withOpacity(0.9)),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: Icon(Icons.clear, color: Colors.white.withOpacity(0.9)),
+                              onPressed: () {
+                                _searchController.clear();
+                              },
+                            )
+                          : null,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.white.withOpacity(0.3)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.white.withOpacity(0.3)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Colors.white, width: 2),
+                      ),
+                      filled: true,
+                      fillColor: Colors.white.withOpacity(0.2),
+                    ),
+                  ),
+                ),
+                // Lista de incidencias
+                Expanded(
+                  child: incidents.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.search_off, size: 64, color: Colors.blue.shade200),
+                              const SizedBox(height: 16),
+                              Text(
+                                _searchQuery.isEmpty
+                                    ? 'No hay incidencias registradas.'
+                                    : 'No se encontraron incidencias con "$_searchQuery"',
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: incidents.length,
+                          itemBuilder: (context, index) {
+                            final incident = incidents[index];
                 Color color;
                 IconData icon;
                 String statusText;
@@ -225,7 +317,7 @@ class _IncidentListPageState extends State<IncidentListPage> {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  incident.name,
+                                  '${incident.id} - ${incident.name}',
                                   style: const TextStyle(
                                     fontSize: 20,
                                     fontWeight: FontWeight.bold,
@@ -266,6 +358,9 @@ class _IncidentListPageState extends State<IncidentListPage> {
                   ),
                 );
               },
+                        ),
+                ),
+              ],
             );
           },
         ),

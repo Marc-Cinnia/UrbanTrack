@@ -71,39 +71,156 @@ void dispose() {
 }
 
   Future<void> _getCurrentLocation() async {
-    LocationPermission permission = await Geolocator.checkPermission();
-
-    Position position = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
-      latController.text = position.latitude.toString();
-      lonController.text = position.longitude.toString();
-
-      final newPoint = LatLng(position.latitude, position.longitude);
-      mapController.move(newPoint, mapController.zoom);
-      setState(() {}); // redibuixa el marcador
-
-
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Permiso de ubicación denegado')),
-        );
+    try {
+      // Verificar si el servicio de ubicación está habilitado
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        _showLocationServiceDialog();
         return;
       }
-    }
 
-    if (permission == LocationPermission.deniedForever) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Permiso de ubicación denegado permanentemente. Habilítalo en ajustes')),
-      );
-      return;
-    }
+      // Verificar permisos de ubicación
+      LocationPermission permission = await Geolocator.checkPermission();
+      
+      if (permission == LocationPermission.denied) {
+        // Solicitar permiso
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          _showPermissionDeniedDialog();
+          return;
+        }
+      }
 
-    Position pos = await Geolocator.getCurrentPosition();
-    setState(() {
-      latController.text = pos.latitude.toString();
-      lonController.text = pos.longitude.toString();
-    });
+      if (permission == LocationPermission.deniedForever) {
+        _showPermissionDeniedForeverDialog();
+        return;
+      }
+
+      // Si tenemos permiso, obtener la ubicación
+      if (permission == LocationPermission.whileInUse || 
+          permission == LocationPermission.always) {
+        
+        setState(() {
+          isLoading = true;
+        });
+
+        try {
+          Position position = await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.high,
+            timeLimit: const Duration(seconds: 10),
+          );
+
+          setState(() {
+            latController.text = position.latitude.toString();
+            lonController.text = position.longitude.toString();
+            isLoading = false;
+          });
+
+          final newPoint = LatLng(position.latitude, position.longitude);
+          mapController.move(newPoint, mapController.zoom);
+          setState(() {}); // redibuixa el marcador
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Ubicación actualizada correctamente'),
+              backgroundColor: Colors.green,
+            ),
+          );
+        } catch (e) {
+          setState(() {
+            isLoading = false;
+          });
+          _showLocationErrorDialog();
+        }
+      }
+    } catch (e) {
+      setState(() {
+        isLoading = false;
+      });
+      _showLocationErrorDialog();
+    }
+  }
+
+  // Función para mostrar diálogo cuando el servicio de ubicación está deshabilitado
+  void _showLocationServiceDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Servicio de ubicación deshabilitado'),
+        content: const Text(
+          'El servicio de ubicación de tu dispositivo está deshabilitado. '
+          'Habilítalo en Configuración > Ubicación para usar esta función.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Función para mostrar diálogo cuando se deniega el permiso
+  void _showPermissionDeniedDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Permiso de ubicación denegado'),
+        content: const Text(
+          'Necesitamos acceso a tu ubicación para actualizar las coordenadas del elemento. '
+          'Puedes conceder el permiso cuando se solicite.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Función para mostrar diálogo cuando se deniega permanentemente el permiso
+  void _showPermissionDeniedForeverDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Permiso de ubicación denegado permanentemente'),
+        content: const Text(
+          'Has denegado permanentemente el permiso de ubicación. '
+          'Para usar esta función, ve a Configuración > Aplicaciones > UrbanTrack > Permisos > Ubicación '
+          'y habilítalo manualmente.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Función para mostrar diálogo de error al obtener ubicación
+  void _showLocationErrorDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Error al obtener ubicación'),
+        content: const Text(
+          'No se pudo obtener tu ubicación actual. '
+          'Verifica que tengas conexión a internet y que el GPS esté funcionando. '
+          'Puedes ingresar las coordenadas manualmente.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _pickImage(ImageSource source, {CameraDevice preferredCameraDevice = CameraDevice.rear}) async {
@@ -387,8 +504,18 @@ void dispose() {
                             ),
                             const SizedBox(width: 8),
                             IconButton(
-                              icon: Icon(Icons.my_location, color: Colors.blue.shade800),
-                              onPressed: _getCurrentLocation,
+                              icon: isLoading 
+                                ? SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.blue.shade800,
+                                    ),
+                                  )
+                                : Icon(Icons.my_location, color: Colors.blue.shade800),
+                              onPressed: isLoading ? null : _getCurrentLocation,
+                              tooltip: 'Obtener ubicación actual',
                             ),
                           ],
                         ),

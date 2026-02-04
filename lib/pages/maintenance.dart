@@ -8,7 +8,6 @@ import '../pages/maintenance_detail_page.dart';
 import '../services/auth_service.dart';
 import '../pages/login_page.dart';
 import '../widgets/app_loading_screen.dart';
-import '../pages/incident_page.dart';
 import '../pages/incident_list_page.dart';
 
 // Widget principal de la página de mantenimientos
@@ -623,7 +622,7 @@ class _MaintenancePageState extends State<MaintenancePage> {
                                       child: ListTile(
                                             title: Row(
                                               children: [
-                                                Expanded(child: Text(maintenance.name ?? 'Sin nombre')),
+                                                Expanded(child: Text(maintenance.name)),
                                                 Icon(estadoIcon, color: color, size: 20),
                                                 const SizedBox(width: 6),
                                                 Text(

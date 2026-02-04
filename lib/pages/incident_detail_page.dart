@@ -47,7 +47,12 @@ class IncidentDetailPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (incident.image != null && incident.image!.isNotEmpty)
-                      Center(child: _buildIncidentImage(incident.image)),
+                      Center(
+                        child: GestureDetector(
+                          onTap: () => _showImageDialog(context, incident.image!),
+                          child: _buildIncidentImage(incident.image),
+                        ),
+                      ),
                     const SizedBox(height: 24),
                     Text(
                       incident.name,
@@ -195,3 +200,114 @@ Widget _memoryImage(Uint8List bytes) => ClipRRect(
     errorBuilder: (context, error, stackTrace) => const Text('No se pudo cargar la imagen'),
   ),
 ); 
+
+void _showImageDialog(BuildContext context, String image) {
+  String imageUrl;
+  
+  // Determinar la URL de la imagen
+  if (image.startsWith('http')) {
+    imageUrl = image;
+  } else if (image.endsWith('.png') || image.endsWith('.jpg') || image.endsWith('.jpeg')) {
+    imageUrl = _imageBaseUrl + image;
+  } else {
+    // Es base64, se manejará diferente
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(10),
+          child: Stack(
+            children: [
+              Center(
+                child: InteractiveViewer(
+                  minScale: 0.5,
+                  maxScale: 4.0,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.memory(
+                      base64Decode(image),
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 10,
+                right: 10,
+                child: IconButton(
+                  icon: const Icon(Icons.close, color: Colors.white, size: 30),
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black54,
+                    shape: const CircleBorder(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    return;
+  }
+  
+  // Para imágenes de red
+  showDialog(
+    context: context,
+    builder: (BuildContext context) {
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(10),
+        child: Stack(
+          children: [
+            Center(
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4.0,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(
+                    imageUrl,
+                    fit: BoxFit.contain,
+                    loadingBuilder: (context, child, loadingProgress) {
+                      if (loadingProgress == null) return child;
+                      return Center(
+                        child: CircularProgressIndicator(
+                          value: loadingProgress.expectedTotalBytes != null
+                              ? loadingProgress.cumulativeBytesLoaded /
+                                  loadingProgress.expectedTotalBytes!
+                              : null,
+                        ),
+                      );
+                    },
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Center(
+                        child: Text(
+                          'No se pudo cargar la imagen',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 10,
+              right: 10,
+              child: IconButton(
+                icon: const Icon(Icons.close, color: Colors.white, size: 30),
+                onPressed: () => Navigator.of(context).pop(),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black54,
+                  shape: const CircleBorder(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+} 

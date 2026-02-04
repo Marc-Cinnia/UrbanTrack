@@ -33,22 +33,45 @@ class ItemDetailPage extends StatelessWidget {
           children: [
             // Imagen principal del item
             if (item.mainImage.isNotEmpty)
-              Card(
-                elevation: 8,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Image.network(
-                    item.mainImage.startsWith('http')
-                        ? item.mainImage
-                        : 'https://auroracities.com/themes/demo/assets/aurora/urbantrackv2/item/images/main/${item.mainImage}',
-                    height: 220,
-                    width: double.infinity,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => Container(
-                      color: Colors.grey[200],
-                      child: const Center(
-                        child: Icon(Icons.broken_image, size: 60, color: Colors.grey),
+            //ponemos un inkwell para que se pueda hacer zoom en la imagen
+              InkWell(
+                onTap: () {
+                  showDialog(
+                    context: context,
+                    builder: (_) => Dialog(
+                      backgroundColor: Colors.transparent,
+                      insetPadding: const EdgeInsets.all(10),
+                      child: InteractiveViewer(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: Image.network(
+                            item.mainImage.startsWith('http')
+                                ? item.mainImage
+                                : 'https://auroracities.com/themes/demo/assets/aurora/urbantrackv2/item/images/main/${item.mainImage}',
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+                child: Card(
+                  elevation: 8,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: Image.network(
+                      item.mainImage.startsWith('http')
+                          ? item.mainImage
+                          : 'https://auroracities.com/themes/demo/assets/aurora/urbantrackv2/item/images/main/${item.mainImage}',
+                      height: 220,
+                      width: double.infinity,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        color: Colors.grey[200],
+                        child: const Center(
+                          child: Icon(Icons.broken_image, size: 60, color: Colors.grey),
+                        ),
                       ),
                     ),
                   ),
@@ -82,7 +105,7 @@ class ItemDetailPage extends StatelessWidget {
                     _buildInfoRow(Icons.engineering_outlined, "Instalador", item.installer.name),
                     
                     const SizedBox(height: 24),
-                    _buildHeader("Costos"),
+                    _buildHeader("Costes"),
                     const SizedBox(height: 16),
                     _buildInfoRow(Icons.attach_money, "Coste del ítem", "\$${item.itemCost}"),
                     _buildInfoRow(Icons.attach_money, "Coste de instalación", "\$${item.installationCost}"),
